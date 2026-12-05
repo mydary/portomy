@@ -17,3 +17,4 @@
 .admin .item > div{flex:1;min-width:200px}
 .admin .actions{display:flex;gap:14px;align-items:center}
 .admin .narrow{max-width:420px;margin:0 auto}
+.admin .insert-img{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;margin:-6px 0 18px;font-size:.9em}

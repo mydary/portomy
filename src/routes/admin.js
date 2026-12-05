@@ -3,7 +3,7 @@ const multer = require('multer');
 const bcrypt = require('bcryptjs');
 const { all, get, run, val } = require('../db');
 const { categories, maxUpload, setupKey } = require('../config');
-const { UserError, e, nl2br, safeUrl, isEmail, nowStr, imgSrc, toInt, safeEqual } = require('../helpers');
+const { UserError, e, nl2br, safeUrl, isEmail, nowStr, imgSrc, toInt, safeEqual, contentImages, isOwnUpload } = require('../helpers');
 const { post, flash, csrfField, checkCsrf } = require('../session');
 const { saveUpload, deleteUpload } = require('../uploads');
 const { V_ADMIN } = require('../layout');
@@ -39,6 +39,35 @@ const csrfGuard = (req, res, next) => {
 
 const guard = [requireLogin, parseUpload, csrfGuard];
 router.use(['/projects', '/articles', '/contact', '/messages', '/password', '/logout'], guard);
+
+// ---------- upload gambar untuk isi artikel (dipanggil dari editor lewat fetch, balasan JSON) ----------
+router.post('/upload', requireLogin, (req, res, next) => {
+  upload.single('image')(req, res, (err) => {
+    if (!err) return next();
+    const tooBig = err.code === 'LIMIT_FILE_SIZE';
+    res.status(400).json({ error: tooBig ? 'Ukuran gambar maksimal 2 MB.' : 'Upload gagal.' });
+  });
+}, async (req, res) => {
+  const token = req.session.csrf;
+  const sent = post(req, 'csrf');
+  if (!token || !sent || !safeEqual(token, sent)) return res.status(400).json({ error: 'Sesi formulir tidak valid. Muat ulang halaman.' });
+  try {
+    if (!req.file) throw new UserError('Pilih file gambar terlebih dahulu.');
+    res.json({ url: imgSrc(await saveUpload(req.file)) });
+  } catch (ex) {
+    if (!(ex instanceof UserError)) throw ex;
+    res.status(400).json({ error: ex.message });
+  }
+});
+
+/** Hapus file gambar isi artikel yang tidak dipakai lagi (kecuali masih dipakai artikel/project lain). */
+async function pruneImages(urls, exceptArticleId) {
+  for (const u of urls.filter(isOwnUpload)) {
+    const inArticles = toInt(await val('SELECT COUNT(*) FROM articles WHERE id != ? AND (content LIKE ? OR image = ?)', [exceptArticleId, '%' + u + '%', u]));
+    const inProjects = toInt(await val('SELECT COUNT(*) FROM projects WHERE image = ?', [u]));
+    if (!inArticles && !inProjects) await deleteUpload(u);
+  }
+}
 
 // ---------- kerangka halaman admin ----------
 async function adminStart(req, title, nav = true) {
@@ -155,6 +184,46 @@ router.all('/logout', (req, res) => {
   res.redirect('/admin/login');
 });
 
+// Skrip tombol "Sisipkan gambar" di editor artikel (tanpa backtick/${} agar aman di dalam template string)
+const INSERT_IMG_SCRIPT = `
+(function () {
+  var btn = document.getElementById('insertImg'), file = document.getElementById('insertImgFile'),
+      msg = document.getElementById('insertImgMsg'), ta = document.getElementById('content'),
+      form = btn.closest('form'), max = 2 * 1024 * 1024, idle = msg.textContent;
+  btn.addEventListener('click', function () { file.click(); });
+  file.addEventListener('change', function () {
+    var f = file.files[0];
+    if (!f) return;
+    if (f.size > max) { msg.textContent = 'Ukuran gambar maksimal 2 MB.'; file.value = ''; return; }
+    var alt = window.prompt('Deskripsi gambar (opsional, untuk aksesibilitas):', '');
+    if (alt === null) { file.value = ''; return; }
+    alt = alt.replace(/[\\[\\]]+/g, ' ').replace(/\\s+/g, ' ').trim();
+    var fd = new FormData();
+    fd.append('csrf', form.elements.csrf.value);
+    fd.append('image', f);
+    btn.disabled = true; msg.textContent = 'Mengunggah...';
+    fetch('/admin/upload', { method: 'POST', body: fd, credentials: 'same-origin' })
+      .then(function (r) {
+        if ((r.headers.get('content-type') || '').indexOf('json') < 0) throw new Error('Sesi berakhir atau terjadi kesalahan. Muat ulang halaman.');
+        return r.json();
+      })
+      .then(function (d) {
+        if (!d.url) throw new Error(d.error || 'Upload gagal.');
+        var s = ta.selectionStart, e = ta.selectionEnd, v = ta.value, before = v.slice(0, s), after = v.slice(e);
+        var pre = (before === '' || /\\n\\n$/.test(before)) ? '' : (/\\n$/.test(before) ? '\\n' : '\\n\\n');
+        var post = (after === '' || /^\\n\\n/.test(after)) ? '' : (/^\\n/.test(after) ? '\\n' : '\\n\\n');
+        var snippet = '![' + alt + '](' + d.url + ')';
+        ta.value = before + pre + snippet + post + after;
+        var pos = (before + pre + snippet).length;
+        ta.focus(); ta.setSelectionRange(pos, pos);
+        msg.textContent = 'Gambar disisipkan.';
+      })
+      .catch(function (err) { msg.textContent = err.message; })
+      .then(function () { btn.disabled = false; file.value = ''; });
+  });
+})();
+`;
+
 // ---------- komponen bersama ----------
 const itemRow = (info, editHref, id, confirmText, csrf) => `<div class="item">
   <div>${info}</div>
@@ -237,9 +306,13 @@ router.all('/articles', async (req, res) => {
 
   if (req.method === 'POST') {
     if (post(req, 'action') === 'delete') {
-      const old = await val('SELECT image FROM articles WHERE id = ?', [toInt(post(req, 'id'))]);
-      await run('DELETE FROM articles WHERE id = ?', [toInt(post(req, 'id'))]);
-      await deleteUpload(String(old || ''));
+      const delId = toInt(post(req, 'id'));
+      const old = await get('SELECT image, content FROM articles WHERE id = ?', [delId]);
+      await run('DELETE FROM articles WHERE id = ?', [delId]);
+      if (old) {
+        await deleteUpload(String(old.image || ''));
+        await pruneImages(contentImages(old.content), delId);
+      }
       flash(req, 'Artikel dihapus.');
       return res.redirect('/admin/articles');
     }
@@ -253,6 +326,8 @@ router.all('/articles', async (req, res) => {
       if (item) {
         await run('UPDATE articles SET title=?, category=?, summary=?, content=?, image=?, published=? WHERE id=?', [...values, id]);
         if (added) await deleteUpload(item.image);
+        const keep = new Set(contentImages(data.content));
+        await pruneImages(contentImages(item.content).filter((u) => !keep.has(u)), id);
       } else {
         await run('INSERT INTO articles (title, category, summary, content, image, published, created_at) VALUES (?,?,?,?,?,?,?)', [...values, nowStr()]);
       }
@@ -274,13 +349,19 @@ router.all('/articles', async (req, res) => {
     ${categories.map((c) => `<option${data.category === c ? ' selected' : ''}>${e(c)}</option>`).join('')}
   </select></label>
   <label>Ringkasan<textarea name="summary" rows="2" required>${e(data.summary)}</textarea></label>
-  <label>Isi artikel <small>Format: ## Judul, - daftar, **tebal**, \`kode\`, \`\`\`blok kode\`\`\`, [teks](https://...)</small><textarea name="content" rows="16" required>${e(data.content)}</textarea></label>
+  <label>Isi artikel <small>Format: ## Judul, - daftar, **tebal**, \`kode\`, \`\`\`blok kode\`\`\`, [teks](https://...), dan ![deskripsi](alamat-gambar) di baris sendiri</small><textarea id="content" name="content" rows="16" required>${e(data.content)}</textarea></label>
+  <div class="insert-img">
+    <button type="button" id="insertImg">Sisipkan gambar</button>
+    <input type="file" id="insertImgFile" accept="image/jpeg,image/png,image/webp" hidden>
+    <span id="insertImgMsg" role="status">JPG/PNG/WEBP, maks. 2 MB. Gambar masuk di posisi kursor.</span>
+  </div>
   ${data.image ? `<img src="${e(imgSrc(data.image))}" alt="Sampul saat ini">` : ''}
   <label>Gambar sampul (opsional) <small>JPG/PNG/WEBP, maks. 2 MB</small><input type="file" name="image" accept="image/jpeg,image/png,image/webp"></label>
   <label class="check"><input type="checkbox" name="published"${data.published ? ' checked' : ''}> Publikasikan</label>
   <button>${item ? 'Simpan perubahan' : 'Tambah artikel'}</button>
   ${item ? ' <a href="/admin/articles" style="color:var(--white)">Batal</a>' : ''}
 </form>
+<script>${INSERT_IMG_SCRIPT}</script>
 <h2>Daftar artikel</h2>
 `;
   const rows = await all('SELECT * FROM articles ORDER BY created_at DESC, id DESC');

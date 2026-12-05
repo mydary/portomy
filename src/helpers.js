@@ -32,9 +32,25 @@ const imgSrc = (image) => (/^https?:\/\//i.test(image) ? image : '/uploads/' + e
 
 const toInt = (v) => parseInt(v, 10) || 0;
 
+const IMAGE_LINE = /^!\[([^\]]*)\]\(((?:https?:\/\/|\/uploads\/)[^\s)]+)\)$/;
+
+/** Gambar hasil upload sendiri (Vercel Blob atau folder /uploads), bukan gambar dari situs lain. */
+const isOwnUpload = (u) => u.startsWith('/uploads/') || /^https:\/\/[^/]+\.blob\.vercel-storage\.com\//i.test(u);
+
+/** Daftar alamat gambar upload sendiri yang disisipkan di isi artikel (tanpa duplikat). */
+function contentImages(text) {
+  const found = new Set();
+  for (const line of String(text).split(/\r\n|\n|\r/)) {
+    const m = IMAGE_LINE.exec(line.trim());
+    if (m && isOwnUpload(m[2])) found.add(m[2]);
+  }
+  return [...found];
+}
+
 /**
  * Format teks sederhana untuk isi artikel. Semua teks di-escape lebih dulu.
- * Didukung: ## judul, ### subjudul, - daftar, ```kode```, **tebal**, `kode`, [teks](https://...)
+ * Didukung: ## judul, ### subjudul, - daftar, ```kode```, **tebal**, `kode`, [teks](https://...),
+ * dan gambar pada baris sendiri: ![deskripsi](https://... atau /uploads/...)
  */
 function renderContent(text) {
   const inline = (s) => {
@@ -60,7 +76,10 @@ function renderContent(text) {
     if (code !== null) { code.push(line); continue; }
     let m;
     if (line.trim() === '') flush();
-    else if ((m = /^(#{2,3})\s+(.*)$/.exec(line))) {
+    else if ((m = IMAGE_LINE.exec(line.trim()))) {
+      flush();
+      html += `<figure><img src="${e(m[2])}" alt="${e(m[1])}" loading="lazy"></figure>`;
+    } else if ((m = /^(#{2,3})\s+(.*)$/.exec(line))) {
       flush();
       const h = m[1].length;
       html += `<h${h}>` + inline(m[2]) + `</h${h}>`;
@@ -83,4 +102,4 @@ function safeEqual(a, b) {
   return x.length === y.length && crypto.timingSafeEqual(x, y);
 }
 
-module.exports = { UserError, e, nl2br, safeUrl, isEmail, strlen, formatDate, nowStr, imgSrc, toInt, renderContent, safeEqual };
+module.exports = { UserError, e, nl2br, safeUrl, isEmail, strlen, formatDate, nowStr, imgSrc, toInt, renderContent, contentImages, isOwnUpload, safeEqual };

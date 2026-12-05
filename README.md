@@ -34,6 +34,9 @@ Buka http://localhost:3000. Buka `/admin/setup` untuk membuat akun admin (di loc
 
 Skema tabel dibuat otomatis saat request pertama.
 
+## Gambar di dalam artikel
+Di editor artikel (`/admin/articles`) klik **Sisipkan gambar** di bawah kolom isi: pilih file, isi deskripsi (opsional), dan gambar masuk di posisi kursor sebagai baris `![deskripsi](alamat-gambar)`. Baris itu bisa dipindah atau diedit bebas di dalam teks. Gambar harus berada di baris sendiri. Saat gambar dihapus dari teks atau artikelnya dihapus, file-nya ikut dibersihkan (kecuali masih dipakai artikel lain).
+
 ## Catatan
 - Batas upload 2 MB (JPG/PNG/WEBP, dicek dari isi file).
 - Pesan form kontak disimpan di database dan dibaca di menu Pesan (tidak dikirim ke email).
