@@ -1,0 +1,21 @@
+{
+  "name": "porto-dary",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Portofolio Dary Ikhsan (Node.js + Express)",
+  "main": "api/index.js",
+  "scripts": {
+    "dev": "node dev.js",
+    "start": "node dev.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@libsql/client": "^0.15.0",
+    "@vercel/blob": "^1.0.0",
+    "bcryptjs": "^3.0.2",
+    "express": "^5.1.0",
+    "multer": "^2.0.2"
+  }
+}

@@ -1,0 +1,19 @@
+.admin{font-size:16px}
+.admin .top{display:flex;flex-wrap:wrap;align-items:center;gap:12px 28px;background:var(--navy);color:var(--peach);padding:14px 24px}
+.admin .top nav{display:flex;flex-wrap:wrap;gap:6px 18px;flex:1}
+.admin .top a{color:var(--white);text-decoration:none}
+.admin main{max-width:900px;margin:0 auto;padding:30px 20px 60px}
+.admin h1{color:var(--maroon);margin-bottom:20px}
+.admin h2{color:var(--maroon);margin:30px 0 12px;font-size:1.2em}
+.admin .form{box-shadow:none}
+.admin .form select{display:block;width:100%;margin-top:6px;padding:11px;border:0;border-radius:12px;font:inherit}
+.admin .form .check{display:flex;gap:10px;align-items:center}
+.admin .form .check input{width:auto;margin:0}
+.admin .form small{display:block;font-weight:400;opacity:.85}
+.admin .form img{max-width:180px;border-radius:10px;margin-bottom:14px;display:block}
+.admin button{font:inherit;cursor:pointer;border:0;border-radius:99px;padding:6px 18px;background:var(--peach);color:var(--maroon);font-weight:700}
+.admin button.danger{background:var(--maroon);color:var(--white)}
+.admin .item{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;background:var(--white);border-radius:14px;padding:12px 18px;margin-bottom:10px;overflow-wrap:anywhere}
+.admin .item > div{flex:1;min-width:200px}
+.admin .actions{display:flex;gap:14px;align-items:center}
+.admin .narrow{max-width:420px;margin:0 auto}
